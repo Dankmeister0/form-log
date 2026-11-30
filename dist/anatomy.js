@@ -59,9 +59,13 @@ function anatomyFigure(side, scores) {
   </svg><figcaption>${side}</figcaption></figure>`;
 }
 
+function anatomyViews(scores) {
+  return `<div class="map-illustration">${anatomyFigure('Front', scores)}${anatomyFigure('Back', scores)}</div>`;
+}
+
 function muscleMap(scores) {
   const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1] || MUSCLES[a[0]].localeCompare(MUSCLES[b[0]]));
-  return `<div class="map-illustration">${anatomyFigure('Front', scores)}${anatomyFigure('Back', scores)}</div>
+  return `${anatomyViews(scores)}
     <div class="intensity-legend" aria-label="Intensity scale from 1 to 5">
       <span>Intensity</span><span class="legend-number">1</span>
       ${INTENSITY_COLORS.slice(1).map(color => `<i style="--score-color:${color}"></i>`).join('')}

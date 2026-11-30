@@ -20,6 +20,7 @@ let selectedDate = dateKey(new Date());
 let calendarMonth = monthStart(dateFromKey(selectedDate));
 let libraryQuery = '';
 let libraryFilter = 'All exercises';
+let libraryMuscle = '';
 let progressExercise = '';
 let cardioChartMetric = 'duration';
 let entryDraft = null;
@@ -310,28 +311,56 @@ function sessionRow(entry) {
 
 function renderLibrary() {
   const filters = ['All exercises', ...Object.keys(groupStyle)];
+  const muscles = Object.entries(MUSCLES).sort((a, b) => a[1].localeCompare(b[1]));
   view.innerHTML = `<div class="library-controls">
     <label class="search-control">${icon('search')}<span class="sr-only">Search exercises, equipment, or muscles</span><input id="exercise-search" type="search" placeholder="Search exercises…" value="${escapeHTML(libraryQuery)}"></label>
     <div class="filter-group" aria-label="Filter exercises">${filters.map(filter => `<button type="button" class="button filter" data-action="filter" data-filter="${filter}" aria-pressed="${libraryFilter === filter}">${filter}</button>`).join('')}</div>
-  </div><p class="result-count" id="library-count" aria-live="polite"></p><div id="library-results"></div>`;
+  </div>
+  <div class="library-layout">
+    <section class="card library-map" aria-labelledby="library-map-title">
+      <div class="section-title map-title"><div><h2 id="library-map-title">Muscle map</h2><p>Select a muscle to find exercises.</p></div>${help('muscle-intensity', 'Intensity ranges from 1 for light assistance to 5 for primary work.')}</div>
+      <div class="map-content">
+        ${anatomyViews({})}
+        <label class="library-muscle-control">Muscle<span class="select-wrap"><select id="library-muscle" aria-controls="library-results"><option value="">All muscles</option>${muscles.map(([key, name]) => `<option value="${key}">${name}</option>`).join('')}</select>${icon('down')}</span></label>
+      </div>
+    </section>
+    <div><p class="result-count" id="library-count" role="status"></p><div id="library-results"></div></div>
+  </div>`;
+  selectLibraryMuscle(libraryMuscle);
+}
+
+function selectLibraryMuscle(muscle) {
+  libraryMuscle = muscle;
+  $('#library-muscle').value = muscle;
+  const map = $('.library-map .map-illustration');
+  map.classList.toggle('muscle-focused', Boolean(muscle));
+  map.querySelectorAll('[data-anatomy]').forEach(part => part.classList.toggle('figure-focused', part.dataset.anatomy === muscle));
   renderLibraryResults();
 }
 
 function renderLibraryResults() {
   const query = libraryQuery.trim().toLowerCase().split(/\s+/);
   const filtered = EXERCISES.filter(exercise => {
+    if (libraryMuscle && !exercise.muscles[libraryMuscle]) return false;
     const searchable = [exercise.name, exercise.group, exercise.equipment, ...Object.keys(exercise.muscles).map(muscle => MUSCLES[muscle])].join(' ').toLowerCase();
     return (libraryFilter === 'All exercises' || exercise.group === libraryFilter) && query.every(word => searchable.includes(word));
   });
-  $('#library-count').textContent = `${filtered.length} ${filtered.length === 1 ? 'exercise' : 'exercises'}`;
+  const muscleLabel = libraryMuscle ? MUSCLES[libraryMuscle] : '';
+  if (libraryMuscle) filtered.sort((a, b) => b.muscles[libraryMuscle] - a.muscles[libraryMuscle] || a.name.localeCompare(b.name));
+  $('#library-count').textContent = `${filtered.length} ${filtered.length === 1 ? 'exercise' : 'exercises'}${muscleLabel ? ` for ${muscleLabel}` : ''}`;
   $('#library-results').innerHTML = filtered.length ? `<div class="library-grid">${filtered.map(exercise => {
-    const primary = Object.entries(exercise.muscles).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    const photo = EXERCISE_PHOTOS[exercise.id];
+    const score = exercise.muscles[libraryMuscle];
+    const muscles = libraryMuscle
+      ? `<span><i style="--score-color:${INTENSITY_COLORS[score]}"></i>${muscleLabel} intensity <strong>${score}/5</strong></span>`
+      : Object.entries(exercise.muscles).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([muscle, rating]) => `<span><i style="--score-color:${INTENSITY_COLORS[rating]}"></i>${MUSCLES[muscle]}</span>`).join('');
     return `<button type="button" class="card library-card" data-action="detail" data-id="${exercise.id}">
-      <span class="library-card-top"><span class="exercise-icon ${groupStyle[exercise.group]}">${icon(groupIcon[exercise.group])}</span>${groupChip(exercise.group)}</span>
+      ${photo ? `<img class="library-photo" src="exercise-images/${exercise.id}.jpg" width="320" height="200" loading="lazy" decoding="async" alt="">` : ''}
+      <span class="library-card-top">${photo ? '' : `<span class="exercise-icon ${groupStyle[exercise.group]}">${icon(groupIcon[exercise.group])}</span>`}${groupChip(exercise.group)}</span>
       <strong>${exercise.name}</strong><span class="equipment-label">${exercise.equipment}</span>
-      <span class="library-muscles">${primary.map(([muscle, score]) => `<span><i style="--score-color:${INTENSITY_COLORS[score]}"></i>${MUSCLES[muscle]}</span>`).join('')}</span>
+      <span class="library-muscles">${muscles}</span>
     </button>`;
-  }).join('')}</div>` : '<div class="card empty-state">No exercises match your search.</div>';
+  }).join('')}</div>` : '<div class="card empty-state">No exercises match your filters.</div>';
 }
 
 function peakCardioIntensity(logs, profile, optionKeys) {
@@ -456,10 +485,15 @@ function showDialog(title, body, kind, trigger) {
 
 function showDetail(id, entryId, trigger) {
   const exercise = EXERCISE_BY_ID[id];
+  const photo = EXERCISE_PHOTOS[id];
   const entry = entries().find(item => item.id === entryId);
   showDialog(exercise.name, `<div class="detail-layout">
     <div class="detail-instructions">
       <div class="detail-meta">${groupChip(exercise.group)}<span>${exercise.equipment}</span></div>
+      ${photo ? `<figure class="detail-photo">
+        <img src="exercise-images/${id}.jpg" width="640" height="480" decoding="async" alt="${escapeHTML(exercise.name)} demonstration">
+        <figcaption>Photo source · <a href="${escapeHTML(photo.source)}" target="_blank" rel="noopener noreferrer">${escapeHTML(photo.credit)}</a></figcaption>
+      </figure>` : ''}
       <h3>How to do it</h3><p>${exercise.description}</p>
       ${entry ? entryDetails(entry) : ''}
       <button type="button" class="button primary" data-action="${entry && !state.demo ? 'edit' : 'add'}" data-id="${id}" ${entry ? `data-entry="${entry.id}"` : ''}>${icon(entry && !state.demo ? 'edit' : 'plus')}${entry && !state.demo ? 'Edit entry' : 'Log exercise'}</button>
@@ -663,6 +697,15 @@ function changeMonth(offset) {
 }
 
 document.addEventListener('click', event => {
+  const anatomy = event.target.closest('.library-map [data-anatomy]');
+  if (anatomy) {
+    const muscle = anatomy.dataset.anatomy;
+    selectLibraryMuscle(libraryMuscle === muscle ? '' : muscle);
+    if (libraryMuscle && matchMedia('(max-width: 750px)').matches) {
+      $('#library-results').querySelector('.library-card, .empty-state').scrollIntoView({ block: 'nearest' });
+    }
+    return;
+  }
   const muscle = event.target.closest('[data-muscle]');
   if (muscle) {
     const map = muscle.closest('.map-content, .detail-map');
@@ -735,6 +778,8 @@ document.addEventListener('change', event => {
   } else if (input.id === 'display-unit') {
     updateStorage(() => ({ unit: input.value }));
     $('#display-unit').focus();
+  } else if (input.id === 'library-muscle') {
+    selectLibraryMuscle(input.value);
   } else if (input.form?.id === 'entry-form' && ['exercise', 'unit'].includes(input.name)) {
     updateEntryFields(input);
   } else if (input.matches('#cardio-fields select')) {
