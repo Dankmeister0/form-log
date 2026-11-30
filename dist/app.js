@@ -15,7 +15,14 @@ const groupStyle = { 'Upper body': 'upper', 'Lower body': 'lower', Core: 'core',
 const groupIcon = { 'Upper body': 'logo', 'Lower body': 'activity', Core: 'stack', 'Full body': 'weight', Cardio: 'activity' };
 
 let storageUnavailable = false;
-let state = readStorage();
+let localState = readStorage();
+let state = localState;
+const syncAvailable = firebaseConfigured && ['http:', 'https:'].includes(location.protocol);
+let syncStarting = syncAvailable;
+let firebaseSync;
+let cloudAccount;
+let accountBusy = false;
+let syncError = '';
 let selectedDate = dateKey(new Date());
 let calendarMonth = monthStart(dateFromKey(selectedDate));
 let libraryQuery = '';
@@ -47,8 +54,13 @@ function readStorage() {
 }
 
 function updateStorage(change) {
-  const current = storageUnavailable ? state : readStorage();
-  state = { ...current, ...change(current) };
+  if (!canChangeLog()) return;
+  if (cloudAccount) {
+    saveCloudChange(change);
+    return;
+  }
+  const current = storageUnavailable ? localState : readStorage();
+  localState = state = { ...current, ...change(current) };
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     storageUnavailable = false;
@@ -56,6 +68,164 @@ function updateStorage(change) {
     storageUnavailable = true;
   }
   render();
+}
+
+function canChangeLog() {
+  return !syncStarting && (!cloudAccount || (cloudAccount.snapshot && !cloudAccount.readError));
+}
+
+function renderStorageStatus() {
+  const account = cloudAccount;
+  const warning = $('#storage-warning');
+  const storageError = !account && storageUnavailable ? 'Browser storage is unavailable. Changes will last until you close or reload this page.' : '';
+  const message = [storageError, account?.readError, syncError].filter(Boolean).join(' ');
+  warning.textContent = message;
+  warning.hidden = !message;
+  $('.page-heading [data-action="add"]').disabled = !canChangeLog();
+  $('#demo-panel [data-action="start"]').disabled = !canChangeLog();
+  if (!syncAvailable) return;
+
+  const panel = $('#sync-panel');
+  const button = $('#sync-account');
+  const email = $('#sync-email');
+  const status = $('#sync-status');
+  const importButton = $('#sync-import');
+  const snapshot = account?.snapshot;
+  panel.hidden = false;
+  $('.storage-line').hidden = Boolean(firebaseSync);
+  button.disabled = !firebaseSync || syncStarting || accountBusy || Boolean(account?.importing);
+  button.textContent = account ? 'Sign out' : 'Sign in with Google';
+  email.hidden = !account;
+  email.textContent = account?.user.email || '';
+  let statusText = syncStarting ? 'Connecting to Firebase…' : 'Sync workouts across devices';
+  if (account) {
+    if (account.readError) statusText = 'Sync unavailable';
+    else if (!snapshot) statusText = 'Loading workouts…';
+    else if (account.importing) statusText = 'Importing workouts…';
+    else if (snapshot.fromCache) statusText = snapshot.pending || account.saving ? 'Changes waiting to sync' : 'Waiting for connection';
+    else if (snapshot.pending || account.saving) statusText = 'Syncing workouts…';
+    else statusText = 'Synced';
+  }
+  if (status.textContent !== statusText) status.textContent = statusText;
+  importButton.hidden = !snapshot || (!account.importing && !localWorkoutsToImport(account).length);
+  importButton.disabled = accountBusy || Boolean(account?.importing || account?.readError || snapshot?.fromCache);
+}
+
+async function startFirebase() {
+  try {
+    firebaseSync = await connectFirebase();
+    firebaseSync.observeUser(setCloudUser);
+  } catch (error) {
+    syncStarting = false;
+    syncError = 'Google sync could not start. Reload the page to try again.';
+    console.error('Firebase initialization failed', error);
+    renderStorageStatus();
+  }
+}
+
+function setCloudUser(user) {
+  syncStarting = false;
+  syncError = '';
+  cloudAccount?.stop();
+  if (user || cloudAccount) {
+    if (dialog.open) dialog.close();
+    clearToast();
+  }
+  cloudAccount = null;
+  state = localState;
+  if (user) {
+    const account = { user, log: firebaseSync.logFor(user.uid), snapshot: null, saving: 0 };
+    cloudAccount = account;
+    state = { entries: [], demo: false, unit: 'lb' };
+    account.stop = account.log.watch(snapshot => {
+      if (cloudAccount !== account) return;
+      account.snapshot = snapshot;
+      if (state.entries === snapshot.entries && state.unit === snapshot.unit) {
+        renderStorageStatus();
+        return;
+      }
+      state = { ...state, entries: snapshot.entries, unit: snapshot.unit };
+      const focusId = view.contains(document.activeElement) ? document.activeElement.id : '';
+      if (location.hash === '#library') renderStorageStatus();
+      else render();
+      if (focusId) document.getElementById(focusId)?.focus();
+    }, error => {
+      if (cloudAccount !== account) return;
+      account.readError = error.code === 'permission-denied'
+        ? 'Firestore denied access. Check the database rules and reload the page.'
+        : 'Workouts could not be loaded. Reload the page to try again.';
+      console.error('Firestore listener failed', error);
+      renderStorageStatus();
+    });
+  }
+  render();
+}
+
+async function toggleGoogleAccount() {
+  if (!firebaseSync || accountBusy) return;
+  const signingOut = Boolean(cloudAccount);
+  accountBusy = true;
+  syncError = '';
+  renderStorageStatus();
+  try {
+    if (signingOut) await firebaseSync.signOut();
+    else await firebaseSync.signIn();
+  } catch (error) {
+    if (error.code === 'auth/popup-blocked') syncError = 'Allow pop-ups for this site, then try signing in again.';
+    else if (error.code === 'auth/unauthorized-domain') syncError = 'This site needs to be added to Firebase Authentication’s authorized domains.';
+    else if (error.code !== 'auth/popup-closed-by-user' && error.code !== 'auth/cancelled-popup-request') {
+      syncError = signingOut ? 'Could not sign out. Try again.' : 'Google sign-in failed. Try again.';
+      console.error('Firebase authentication failed', error);
+    }
+  } finally {
+    accountBusy = false;
+    renderStorageStatus();
+  }
+}
+
+async function saveCloudChange(change) {
+  const account = cloudAccount;
+  account.saving += 1;
+  syncError = '';
+  try {
+    const next = { ...state, ...change(state) };
+    const saving = account.log.save(state, next);
+    if (saving) {
+      state = next;
+      render();
+    }
+    await saving;
+  } catch (error) {
+    if (cloudAccount === account) syncError = 'A workout change could not be saved to Firebase. Try making the change again.';
+    console.error('Firestore write failed', error);
+  } finally {
+    account.saving -= 1;
+    if (cloudAccount === account) renderStorageStatus();
+  }
+}
+
+function localWorkoutsToImport(account) {
+  return localState.entries.filter(entry => !account.snapshot.knownIds.has(entry?.id) && isSyncableWorkout(entry));
+}
+
+async function importLocalWorkouts() {
+  const account = cloudAccount;
+  if (!account?.snapshot || account.snapshot.fromCache || account.importing) return;
+  const workouts = localWorkoutsToImport(account);
+  if (!workouts.length) return;
+  account.importing = true;
+  syncError = '';
+  renderStorageStatus();
+  try {
+    await account.log.importWorkouts(workouts, localState.unit);
+    if (cloudAccount === account) showToast('Local workouts imported');
+  } catch (error) {
+    if (cloudAccount === account) syncError = 'The import could not finish. Your local workouts are still on this device. Try importing again.';
+    console.error('Firestore import failed', error);
+  } finally {
+    account.importing = false;
+    if (cloudAccount === account) renderStorageStatus();
+  }
 }
 
 function dateKey(date) {
@@ -205,9 +375,7 @@ function render() {
   }
   $('#page-title').textContent = { calendar: 'Training log', library: 'Exercise library', progress: 'Progress' }[route];
   $('#demo-panel').hidden = !state.demo;
-  const storageWarning = $('#storage-warning');
-  storageWarning.hidden = !storageUnavailable;
-  storageWarning.textContent = storageUnavailable ? 'Browser storage is unavailable. Changes will last until you close or reload this page.' : '';
+  renderStorageStatus();
   if (route === 'library') renderLibrary();
   else if (route === 'progress') renderProgress();
   else renderCalendar();
@@ -523,6 +691,7 @@ function activeLoggingDate() {
 }
 
 function openEntry(exerciseId, entry, trigger) {
+  if (!canChangeLog()) return;
   const unit = entry?.unit || state.unit;
   const previous = state.entries.findLast(item => item.cardio?.bodyWeight);
   entryDraft = {
@@ -642,15 +811,25 @@ function showToast(message, undo) {
   if (undo) toast.querySelector('button').addEventListener('click', undo, { once: true });
   toast.classList.add('visible');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    toast.classList.remove('visible');
-    toast.replaceChildren();
-  }, undo ? 7000 : 3500);
+  toastTimer = setTimeout(clearToast, undo ? 7000 : 3500);
+}
+
+function clearToast() {
+  clearTimeout(toastTimer);
+  const toast = $('#toast');
+  toast.classList.remove('visible');
+  toast.replaceChildren();
 }
 
 function saveEntry(form) {
+  if (!canChangeLog()) return;
   const fields = new FormData(form);
   const editing = Boolean(entryDraft.id);
+  if (cloudAccount && editing && !state.entries.some(entry => entry.id === entryDraft.id)) {
+    dialog.close();
+    showToast('This entry was already removed');
+    return;
+  }
   const record = { id: entryDraft.id || (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`), date: fields.get('date'), exercise: fields.get('exercise'), unit: fields.get('unit') };
   const profile = CARDIO_PROFILES[record.exercise];
   if (profile) {
@@ -668,6 +847,7 @@ function saveEntry(form) {
 }
 
 function removeEntry() {
+  if (!canChangeLog()) return;
   const removed = state.entries.find(item => item.id === entryDraft.id);
   if (!removed) return;
   dialog.close();
@@ -734,7 +914,14 @@ document.addEventListener('click', event => {
       view.querySelectorAll('[data-filter]').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
       renderLibraryResults();
       break;
-    case 'start': updateStorage(() => ({ demo: false })); $('.page-heading button').focus(); showToast('Your training log is ready'); break;
+    case 'start':
+      if (!canChangeLog()) break;
+      updateStorage(() => ({ demo: false }));
+      $('.page-heading button').focus();
+      showToast('Your training log is ready');
+      break;
+    case 'sync-account': toggleGoogleAccount(); break;
+    case 'sync-import': importLocalWorkouts(); break;
     case 'detail': showDetail(id, entry, button); break;
     case 'add': openEntry(id, null, button); break;
     case 'edit': {
@@ -776,7 +963,8 @@ document.addEventListener('change', event => {
     renderProgress();
     $('#progress-exercise').focus();
   } else if (input.id === 'display-unit') {
-    updateStorage(() => ({ unit: input.value }));
+    if (canChangeLog()) updateStorage(() => ({ unit: input.value }));
+    else input.value = state.unit;
     $('#display-unit').focus();
   } else if (input.id === 'library-muscle') {
     selectLibraryMuscle(input.value);
@@ -811,5 +999,14 @@ dialog.addEventListener('close', () => {
 });
 
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
-window.addEventListener('storage', event => { if (!event.key || event.key === STORAGE_KEY) { state = readStorage(); render(); } });
+window.addEventListener('storage', event => {
+  if (event.key && event.key !== STORAGE_KEY) return;
+  localState = readStorage();
+  if (cloudAccount) renderStorageStatus();
+  else {
+    state = localState;
+    render();
+  }
+});
 render();
+if (syncAvailable) startFirebase();

@@ -54,6 +54,12 @@ h1 { font-size: clamp(2.25rem, 3.45vw, 3.35rem); font-weight: 760; letter-spacin
 .primary { min-height: 43px; padding-inline: 15px; background: var(--primary); border-color: #c9e89d; color: #25371e; }
 .primary:hover { background: var(--primary-hover); border-color: #b5d887; }
 .page-heading .primary { min-height: 46px; padding-inline: 16px; }
+.sync-panel { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 18px; }
+.sync-panel .button { min-height: 36px; }
+.sync-panel .button:disabled { cursor: default; opacity: .65; }
+.sync-info { min-width: 0; display: flex; flex-wrap: wrap; gap: 0 8px; overflow-wrap: anywhere; color: var(--secondary); font-size: .84rem; }
+#sync-email { color: var(--ink); font-weight: 650; }
+.sync-panel #sync-import { margin-left: auto; }
 .subtle { border-color: var(--line); background: var(--surface); color: #3c4c40; }
 .subtle:hover { background: #f3f6ee; border-color: #cbd7c8; }
 .icon-button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: #435347; }
@@ -322,6 +328,7 @@ dialog::backdrop { background: #1b2a23a0; backdrop-filter: blur(2px); }
   .demo-panel button { min-height: 30px; padding: 3px 5px; font-size: .73rem; }
   main { padding: 21px 10px 37px; }
   .page-heading { margin-bottom: 17px; gap: 8px; }
+  .sync-panel #sync-import { margin-left: 0; }
   h1 { font-size: clamp(1.56rem, 6.5vw, 2.05rem); }
   .page-heading .primary { min-height: 39px; padding: 6px 8px; font-size: .79rem; }
   .stat-grid { gap: 6px; margin-bottom: 14px; }

@@ -13,6 +13,8 @@
   <script defer src="exercise-photos.js"></script>
   <script defer src="cardio.js"></script>
   <script defer src="anatomy.js"></script>
+  <script defer src="firebase-config.js"></script>
+  <script defer src="firebase-sync.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -61,6 +63,11 @@
       <div class="page-heading">
         <h1 id="page-title">Training log</h1>
         <button type="button" class="button primary" data-action="add"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg> Log exercise</button>
+      </div>
+      <div id="sync-panel" class="sync-panel" hidden>
+        <button type="button" class="button subtle" id="sync-account" data-action="sync-account" disabled>Sign in with Google</button>
+        <div class="sync-info"><span id="sync-email" hidden></span><span id="sync-status" role="status"></span></div>
+        <button type="button" class="button subtle" id="sync-import" data-action="sync-import" hidden>Import local workouts</button>
       </div>
       <div id="storage-warning" class="storage-warning" role="alert" hidden></div>
       <div id="view"></div>
