@@ -61,6 +61,34 @@ const EXERCISE_PHOTOS = {
   ...Object.fromEntries(Object.entries(FREE_EXERCISE_DB_PHOTOS).map(([id, path]) => [
     id, { source: `https://github.com/yuhonas/free-exercise-db/blob/main/exercises/${path}`, credit: 'Free Exercise DB' },
   ])),
+  'cable-bench-press': {
+    source: 'https://bestfitness.com.au/collections/shop-by-use/products/powerline-functional-trainer',
+    credit: 'Powerline via Best Fitness Equipment',
+  },
+  'cable-bulgarian-split-squat': {
+    source: 'https://www.youtube.com/watch?v=uGFUNRXhSxk',
+    credit: 'OPEX Fitness exercise demo',
+  },
+  'cable-calf-raise': {
+    source: 'https://resources.keiser.com/functional-trainer-exercises',
+    credit: 'Keiser exercise demo, two-handle variation',
+  },
+  'cable-goblet-squat': {
+    source: 'https://www.youtube.com/watch?v=f6eI0JI9AYA',
+    credit: 'Live Lean TV exercise demo',
+  },
+  'cable-lateral-raise': {
+    source: 'https://resources.keiser.com/functional-trainer-exercises',
+    credit: 'Keiser exercise demo',
+  },
+  'cable-reverse-lunge': {
+    source: 'https://www.youtube.com/watch?v=bo7BlmKZ47E',
+    credit: 'SET FOR SET exercise demo, higher-pulley variation',
+  },
+  'cable-step-up': {
+    source: 'https://acceleratedfts.blogspot.com/2010/09/exercise-of-week-dual-cable-step-up.html',
+    credit: 'Accelerated Fitness exercise demo',
+  },
   'cycling': {
     source: 'https://commons.wikimedia.org/wiki/File:Competing_cyclist.jpg',
     credit: 'Wilfredor via Wikimedia Commons, CC0 (resized)',
