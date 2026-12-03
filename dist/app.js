@@ -289,9 +289,9 @@ function converted(weight, from, to = state.unit) {
   return from === 'lb' ? weight * 0.45359237 : weight / 0.45359237;
 }
 
-function convertedSpeed(speed, from, to) {
-  if (from === to) return speed;
-  return from === 'lb' ? speed * KILOMETERS_PER_MILE : speed / KILOMETERS_PER_MILE;
+function convertedDistance(distance, from, to) {
+  if (from === to) return distance;
+  return from === 'lb' ? distance * KILOMETERS_PER_MILE : distance / KILOMETERS_PER_MILE;
 }
 
 function entryVolume(entry) {
@@ -328,6 +328,16 @@ function workloadLabel(entry) {
   if (profile.measure === 'difficulty') return `Level ${number.format(workload)}`;
   const { unit } = workloadField(profile, entry.unit);
   return `${weightNumber.format(workload)} ${unit}`;
+}
+
+function runDistanceUnit(unit) {
+  return unit === 'kg' ? 'km' : 'mi';
+}
+
+function runDistanceLabel(entry) {
+  if (entry.exercise !== 'running') return '';
+  const distance = entry.cardio.distance ?? calculateRunMetric('distance', entry.cardio);
+  return distance === null ? '' : `${weightNumber.format(distance)} ${runDistanceUnit(entry.unit)}`;
 }
 
 function barUseLabel(barHeld) {
@@ -462,7 +472,7 @@ function sessionRow(entry) {
   let value;
   if (entry.cardio) {
     const barUse = entry.cardio.barHeld == null ? '' : barUseLabel(entry.cardio.barHeld);
-    summary = [`${number.format(entry.cardio.minutes)} min`, workloadLabel(entry), barUse].filter(Boolean).join(' · ');
+    summary = [`${number.format(entry.cardio.minutes)} min`, workloadLabel(entry), runDistanceLabel(entry), barUse].filter(Boolean).join(' · ');
     const calories = entryCalories(entry);
     value = calories === null ? '' : `<strong class="session-load" title="Estimated total calories">${calorieLabel(calories)}</strong>`;
   } else {
@@ -539,7 +549,7 @@ function peakCardioIntensity(logs, profile, optionKeys) {
       return rank < 0 ? [] : [rank];
     }
     if (!Number.isFinite(workload) || workload <= 0) return [];
-    return [profile.measure === 'speed' ? convertedSpeed(workload, entry.unit, state.unit) : workload];
+    return [profile.measure === 'speed' ? convertedDistance(workload, entry.unit, state.unit) : workload];
   });
   return values.length ? Math.max(...values) : null;
 }
@@ -677,6 +687,8 @@ function entryDetails(entry) {
     const calories = entryCalories(entry);
     const rows = [['Duration', `${weightNumber.format(entry.cardio.minutes)} min`]];
     if (workload) rows.push([workloadField(CARDIO_PROFILES[entry.exercise], entry.unit).label, workload]);
+    const distance = runDistanceLabel(entry);
+    if (distance) rows.push(['Distance', distance]);
     if (entry.cardio.barHeld != null) rows.push(['Bar use', barUseLabel(entry.cardio.barHeld)]);
     if (entry.cardio.bodyWeight) rows.push(['Body weight', `${weightNumber.format(entry.cardio.bodyWeight)} ${entry.unit}`]);
     if (calories !== null) rows.push(['Est. calories', calorieLabel(calories)]);
@@ -696,21 +708,60 @@ function openEntry(exerciseId, entry, trigger) {
   const previous = state.entries.findLast(item => item.cardio?.bodyWeight);
   entryDraft = {
     id: entry?.id || '', date: entry?.date || activeLoggingDate(), exercise: exerciseId || '', unit,
+    allowDurationOnlyRun: entry?.exercise === 'running' && entry.cardio?.workload == null && entry.cardio?.distance == null,
     sets: entry?.sets?.map(set => ({ ...set })) || [{ weight: '', reps: '' }],
     cardio: entry?.cardio ? { ...entry.cardio } : {
       minutes: '', bodyWeight: previous ? Number(converted(previous.cardio.bodyWeight, previous.unit, unit).toFixed(2)) : '', workload: '',
     },
   };
-  const options = Object.keys(groupStyle).map(group => `<optgroup label="${group}">${EXERCISES.filter(exercise => exercise.group === group).toSorted((a, b) => a.name.localeCompare(b.name)).map(exercise => `<option value="${exercise.id}" ${exercise.id === entryDraft.exercise ? 'selected' : ''}>${exercise.name}</option>`).join('')}</optgroup>`).join('');
+  const exerciseGroups = Object.keys(groupStyle).map(group => {
+    const exercises = EXERCISES.filter(exercise => exercise.group === group).sort((a, b) => a.name.localeCompare(b.name));
+    return `<div class="entry-exercise-group" role="group" aria-label="${group}"><p aria-hidden="true">${group}</p>${exercises.map(exercise => `
+      <label class="entry-exercise-option"><input type="radio" name="exercise" value="${exercise.id}" ${exercise.id === entryDraft.exercise ? 'checked' : ''}>${escapeHTML(exercise.name)}</label>`).join('')}</div>`;
+  }).join('');
   showDialog(entry ? 'Edit exercise entry' : 'Log exercise', `<form id="entry-form" class="entry-form">
-    <label>Exercise<span class="select-wrap"><select name="exercise" required ${exerciseId || entry ? '' : 'data-initial-focus'}><option value="" disabled ${entryDraft.exercise ? '' : 'selected'}>Choose an exercise</option>${options}</select>${icon('down')}</span></label>
+    <div class="entry-exercise-picker">
+      <div class="entry-exercise-heading"><label for="entry-exercise-search">Exercise</label><span id="entry-exercise-selection" hidden></span></div>
+      <div class="search-control">${icon('search')}<input id="entry-exercise-search" type="search" placeholder="Search exercises…" autocomplete="off" aria-controls="entry-exercise-list" aria-describedby="entry-exercise-selection" ${entryDraft.exercise ? '' : 'data-initial-focus'}></div>
+      <div class="entry-exercise-list" id="entry-exercise-list" role="radiogroup" aria-label="Exercise choices" aria-required="true">${exerciseGroups}</div>
+      <p class="entry-exercise-empty" id="entry-exercise-empty" hidden>No exercises match your search.</p>
+      <p class="sr-only" id="entry-exercise-status" role="status"></p>
+    </div>
     <div class="form-grid"><label>Date<input type="date" name="date" required value="${entryDraft.date}"></label><label><span id="entry-unit-label">Weight unit</span><span class="select-wrap"><select name="unit"><option value="lb" ${entryDraft.unit === 'lb' ? 'selected' : ''}>Pounds (lb)</option><option value="kg" ${entryDraft.unit === 'kg' ? 'selected' : ''}>Kilograms (kg)</option></select>${icon('down')}</span></label></div>
     <fieldset class="set-fieldset" id="entry-sets"><legend>Sets</legend><div id="set-fields"></div><button class="button subtle add-set" type="button" data-action="add-set">${icon('plus')} Add set</button></fieldset>
     <fieldset class="set-fieldset" id="entry-cardio" hidden disabled><legend>Cardio session</legend><div id="cardio-fields"></div></fieldset>
     <div class="dialog-actions">${entry ? `<button type="button" class="button danger" data-action="delete">${icon('trash')} Remove entry</button>` : ''}<button type="button" class="button subtle" data-action="close">Cancel</button><button class="button primary" type="submit">${entry ? 'Save changes' : 'Save exercise'}</button></div>
   </form>`, 'entry-dialog', trigger);
+  updateEntryExerciseSelection();
   renderEntryFields();
   if (exerciseId || entry) dialog.querySelector('fieldset:not([hidden]) input').focus();
+}
+
+function updateEntryExerciseSelection() {
+  const exercise = EXERCISE_BY_ID[entryDraft.exercise];
+  const selection = $('#entry-exercise-selection');
+  selection.hidden = !exercise;
+  selection.textContent = exercise ? `Selected: ${exercise.name}` : '';
+  $('#entry-exercise-search').setCustomValidity(exercise ? '' : 'Choose an exercise from the list.');
+}
+
+function filterEntryExercises(search) {
+  const words = search.value.toLowerCase().split(/[\s-]+/).filter(Boolean);
+  const list = $('#entry-exercise-list');
+  let matches = 0;
+  for (const group of list.children) {
+    const previousMatches = matches;
+    for (const option of group.querySelectorAll('.entry-exercise-option')) {
+      const name = option.textContent.toLowerCase();
+      option.hidden = !words.every(word => name.includes(word));
+      if (!option.hidden) matches += 1;
+    }
+    group.hidden = matches === previousMatches;
+  }
+  list.hidden = matches === 0;
+  list.scrollTop = 0;
+  $('#entry-exercise-empty').hidden = matches !== 0;
+  $('#entry-exercise-status').textContent = matches ? `${matches} ${matches === 1 ? 'exercise' : 'exercises'} found.` : 'No exercises match your search.';
 }
 
 function renderEntryFields() {
@@ -742,11 +793,12 @@ function workloadField(profile, weightUnit) {
 function renderCardioFields(profile) {
   const { minutes, bodyWeight, workload, barHeld } = entryDraft.cardio;
   const unit = entryDraft.unit;
+  const running = entryDraft.exercise === 'running';
   const field = workloadField(profile, unit);
   let workloadInput = '';
   if (profile.options) {
     workloadInput = `<label>${field.label}<span class="select-wrap"><select id="cardio-workload" name="workload"><option value="">Use default</option>${Object.entries(profile.options).map(([key, option]) => `<option value="${key}" ${workload === key ? 'selected' : ''}>${option.label}</option>`).join('')}</select>${icon('down')}</span></label>`;
-  } else if (field) {
+  } else if (field && !running) {
     workloadInput = `<label>${field.label}${field.unit ? ` (${field.unit})` : ''}<input type="number" id="cardio-workload" name="workload" inputmode="${field.step === 1 ? 'numeric' : 'decimal'}" min="${field.min ?? 0.01}" step="${field.step ?? 'any'}" value="${workload ?? ''}" placeholder="${field.placeholder ?? 'Optional'}"></label>`;
   }
   const barUse = profile.barEffortFactor ? `<label>Bar use<span class="select-wrap"><select id="cardio-bar-use" name="barHeld"><option value="false">${barUseLabel(false)}</option><option value="true" ${barHeld ? 'selected' : ''}>${barUseLabel(true)}</option></select>${icon('down')}</span></label>` : '';
@@ -754,15 +806,62 @@ function renderCardioFields(profile) {
     ? `Use time spent playing songs, body weight, and the chart number (15 for S15 or D15). The estimate includes resting energy. Holding the bar applies an assumed ${Math.round((1 - profile.barEffortFactor) * 100)}% reduction to the energy above rest. <a href="https://www.kci.go.kr/kciportal/landing/article.kci?arti_id=ART001043313" target="_blank" rel="noopener noreferrer">Pump It Up study</a>`
     : 'Enter body weight to estimate total energy during the session, including resting energy. An empty pace or effort field uses the default for that activity. <a href="https://pacompendium.com/adult-compendium/" target="_blank" rel="noopener noreferrer">2024 Adult Compendium</a>';
   const source = help('calorie-estimate', explanation);
-  $('#cardio-fields').innerHTML = `<div class="form-grid">
-    <label>${barUse ? 'Active play' : 'Duration'} (min)<input type="number" id="cardio-minutes" name="minutes" inputmode="decimal" min="0.01" step="any" required value="${minutes}"></label>
+  const durationInput = `<label>${barUse ? 'Active play' : 'Duration'} (min)<input type="number" id="cardio-minutes" name="minutes" inputmode="decimal" min="0.01" step="any" required value="${minutes}"></label>`;
+  const runUnits = { minutes: 'min', workload: field?.unit, distance: runDistanceUnit(unit) };
+  const runInputs = running ? Object.entries(runMetricLabels).map(([name, label]) => {
+    const value = entryDraft.cardio[name] ?? '';
+    const readOnly = entryDraft.cardio.calculated === name ? ' readonly' : '';
+    return `<label>${label} (${runUnits[name]})<input type="number" id="cardio-${name}" name="${name}" inputmode="decimal" min="0" step="any" value="${escapeHTML(value)}" aria-describedby="run-hint"${readOnly}></label>`;
+  }).join('') : '';
+  const form = $('#entry-form');
+  $('#cardio-fields').innerHTML = `${running ? '<p class="run-hint" id="run-hint" role="status"></p>' : ''}<div class="form-grid">
+    ${running ? runInputs : durationInput}
     <label>Body weight (${unit})<input type="number" id="cardio-body-weight" name="bodyWeight" inputmode="decimal" min="0.01" step="any" value="${bodyWeight ?? ''}" placeholder="Optional"></label>
     ${workloadInput}${barUse}
-  </div><div class="calorie-preview"><span>Est. calories ${source}</span><output id="calorie-estimate" for="cardio-minutes cardio-body-weight${field ? ' cardio-workload' : ''}${barUse ? ' cardio-bar-use' : ''}">${calorieLabel(estimateCardioCalories(entryDraft.exercise, entryDraft.cardio, unit))}</output></div>`;
+  </div><div class="calorie-preview"><span>Est. calories ${source}</span><output id="calorie-estimate" for="cardio-minutes cardio-body-weight${field ? ' cardio-workload' : ''}${running ? ' cardio-distance' : ''}${barUse ? ' cardio-bar-use' : ''}"></output></div>`;
+  if (running) updateRunFields(form);
+  updateCaloriePreview(form);
+}
+
+function updateRunFields(form) {
+  const inputs = Object.keys(runMetricLabels).map(name => form.elements.namedItem(name));
+  const previous = inputs.find(input => input.readOnly);
+  const entered = inputs.filter(input => input !== previous && input.valueAsNumber > 0).slice(0, 2);
+  const remaining = inputs.find(input => !entered.includes(input));
+  const canCalculate = entered.length === 2;
+  const values = Object.fromEntries(entered.map(input => [input.name, input.valueAsNumber]));
+  const result = canCalculate ? calculateRunMetric(remaining.name, values) : null;
+  const calculated = result === null ? null : remaining;
+  if (previous && previous !== calculated) previous.value = '';
+
+  for (const input of inputs) {
+    input.readOnly = input === calculated;
+    input.setCustomValidity(input.valueAsNumber === 0 && !input.readOnly ? 'Enter a value greater than zero.' : '');
+  }
+  const durationOnly = entryDraft.allowDurationOnlyRun && entered.length === 1 && entered[0].name === 'minutes';
+  if (calculated) {
+    calculated.value = Number(result.toPrecision(8));
+  } else if (!durationOnly && remaining.validity.valid) {
+    const message = canCalculate ? 'Enter values that give a valid result.' : 'Enter any two run values.';
+    remaining.setCustomValidity(message);
+  }
+  entryDraft.cardio.calculated = calculated?.name;
+  const hint = $('#run-hint');
+  const message = calculated ? `${runMetricLabels[calculated.name]} calculated. Clear an entered value to change the pair.` : 'Enter any two values to calculate the third.';
+  if (hint.textContent !== message) hint.textContent = message;
 }
 
 function collectCardio(fields) {
-  return { minutes: fields.get('minutes'), bodyWeight: fields.get('bodyWeight'), workload: fields.get('workload'), barHeld: fields.get('barHeld') === 'true' };
+  const cardio = { minutes: fields.get('minutes'), bodyWeight: fields.get('bodyWeight'), workload: fields.get('workload'), barHeld: fields.get('barHeld') === 'true' };
+  if (fields.has('distance')) {
+    cardio.distance = fields.get('distance');
+    const { calculated } = entryDraft.cardio;
+    if (calculated) {
+      cardio.calculated = calculated;
+      cardio[calculated] = calculateRunMetric(calculated, cardio);
+    }
+  }
+  return cardio;
 }
 
 function updateEntryFields(input) {
@@ -770,15 +869,19 @@ function updateEntryFields(input) {
   if (previousProfile) entryDraft.cardio = collectCardio(new FormData(input.form));
   else entryDraft.sets = collectSets();
 
-  if (input.name === 'unit') {
-    const { bodyWeight, workload } = entryDraft.cardio;
-    if (bodyWeight && entryDraft.unit !== input.value) entryDraft.cardio.bodyWeight = Number(converted(Number(bodyWeight), entryDraft.unit, input.value).toFixed(7));
-    if (workload && entryDraft.unit !== input.value && previousProfile?.measure === 'speed') {
-      const newSpeed = convertedSpeed(Number(workload), entryDraft.unit, input.value);
-      entryDraft.cardio.workload = Number(newSpeed.toFixed(7));
+  if (input.name === 'exercise') {
+    if (previousProfile?.measure !== CARDIO_PROFILES[input.value]?.measure || previousProfile?.options) entryDraft.cardio.workload = '';
+    delete entryDraft.cardio.distance;
+    delete entryDraft.cardio.calculated;
+  } else {
+    const { bodyWeight, workload, distance } = entryDraft.cardio;
+    const from = entryDraft.unit;
+    const to = input.value;
+    if (bodyWeight && from !== to) entryDraft.cardio.bodyWeight = Number(converted(Number(bodyWeight), from, to).toFixed(7));
+    if (workload && from !== to && previousProfile?.measure === 'speed') {
+      entryDraft.cardio.workload = Number(convertedDistance(Number(workload), from, to).toPrecision(12));
     }
-  } else if (previousProfile?.measure !== CARDIO_PROFILES[input.value]?.measure || previousProfile?.options) {
-    entryDraft.cardio.workload = '';
+    if (distance && from !== to) entryDraft.cardio.distance = Number(convertedDistance(Number(distance), from, to).toPrecision(12));
   }
   entryDraft[input.name] = input.value;
   renderEntryFields();
@@ -833,8 +936,12 @@ function saveEntry(form) {
   const record = { id: entryDraft.id || (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`), date: fields.get('date'), exercise: fields.get('exercise'), unit: fields.get('unit') };
   const profile = CARDIO_PROFILES[record.exercise];
   if (profile) {
-    const { minutes, bodyWeight, workload, barHeld } = collectCardio(fields);
+    const { minutes, bodyWeight, workload, distance, calculated, barHeld } = collectCardio(fields);
     record.cardio = { minutes: Number(minutes), bodyWeight: Number(bodyWeight) || null, workload: (profile.options ? workload : Number(workload)) || null };
+    if (calculated) {
+      record.cardio.distance = Number(distance);
+      record.cardio.calculated = calculated;
+    }
     if (profile.barEffortFactor) record.cardio.barHeld = barHeld;
   } else {
     record.sets = collectSets().map(set => ({ reps: Number(set.reps), weight: Number(set.weight) }));
@@ -951,7 +1058,10 @@ document.addEventListener('input', event => {
   if (event.target.id === 'exercise-search') {
     libraryQuery = event.target.value;
     renderLibraryResults();
+  } else if (event.target.id === 'entry-exercise-search') {
+    filterEntryExercises(event.target);
   } else if (event.target.form?.id === 'entry-form' && event.target.closest('#entry-cardio:not([hidden])')) {
+    if (entryDraft.exercise === 'running' && Object.hasOwn(runMetricLabels, event.target.name)) updateRunFields(event.target.form);
     updateCaloriePreview(event.target.form);
   }
 });
@@ -970,6 +1080,7 @@ document.addEventListener('change', event => {
     selectLibraryMuscle(input.value);
   } else if (input.form?.id === 'entry-form' && ['exercise', 'unit'].includes(input.name)) {
     updateEntryFields(input);
+    if (input.name === 'exercise') updateEntryExerciseSelection();
   } else if (input.matches('#cardio-fields select')) {
     updateCaloriePreview(input.form);
   }
@@ -983,6 +1094,11 @@ document.addEventListener('submit', event => {
 });
 
 document.addEventListener('keydown', event => {
+  if (event.target.id === 'entry-exercise-search' && !event.isComposing && ['ArrowDown', 'Enter'].includes(event.key)) {
+    event.preventDefault();
+    $('#entry-exercise-list .entry-exercise-option:not([hidden]) input')?.focus();
+    return;
+  }
   if (!event.target.matches('.calendar-day')) return;
   const offset = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
   if (offset === undefined) return;

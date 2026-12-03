@@ -192,7 +192,7 @@ h1 { font-size: clamp(2.25rem, 3.45vw, 3.35rem); font-weight: 760; letter-spacin
 .progress-controls { justify-content: flex-start; align-items: end; margin-bottom: 18px; }
 .progress-controls label, .entry-form label { display: grid; gap: 5px; color: var(--secondary); font-size: .875rem; font-weight: 650; }
 .progress-controls label:first-child { flex: 0 1 280px; }
-input:not([type="search"]), select { width: 100%; min-width: 0; min-height: 42px; padding: 8px 10px; border: 1px solid #d6dfd5; border-radius: 8px; background: #fff; color: var(--ink); font-size: 1rem; font-weight: 500; }
+input:not([type="search"], [type="radio"]), select { width: 100%; min-width: 0; min-height: 42px; padding: 8px 10px; border: 1px solid #d6dfd5; border-radius: 8px; background: #fff; color: var(--ink); font-size: 1rem; font-weight: 500; }
 .select-wrap { display: block; position: relative; }
 .select-wrap select { appearance: none; padding-right: 34px; }
 .select-wrap .icon { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); width: 16px; height: 16px; pointer-events: none; }
@@ -243,8 +243,19 @@ dialog::backdrop { background: #1b2a23a0; backdrop-filter: blur(2px); }
 .cardio-details dt { color: var(--secondary); }
 .cardio-details dd { margin: 0; font-weight: 650; text-align: right; }
 .entry-form { display: grid; gap: 16px; padding: 19px 21px 21px; }
+.entry-exercise-picker { display: grid; gap: 6px; min-width: 0; }
+.entry-exercise-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 10px; color: var(--secondary); font-size: .875rem; }
+.entry-exercise-picker .search-control { max-width: none; }
+.entry-exercise-list { max-height: min(192px, 30dvh); overflow-y: auto; overscroll-behavior-y: contain; padding: 4px; border: 1px solid var(--line); border-radius: 8px; }
+.entry-exercise-group > p { padding: 4px 8px; color: var(--secondary); font-size: .875rem; font-weight: 650; }
+.entry-form .entry-exercise-option { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 6px 8px; border-radius: 5px; color: var(--ink); font-size: 1rem; font-weight: 500; cursor: pointer; }
+.entry-exercise-option:hover, .entry-exercise-option:has(input:checked) { background: #eaf3e0; }
+.entry-exercise-option input { flex: 0 0 auto; margin: 0; accent-color: var(--focus); }
+.entry-exercise-empty { padding: 8px; color: var(--secondary); font-size: .875rem; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 #cardio-fields .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.run-hint { margin-bottom: 8px; color: var(--secondary); font-size: .875rem; }
+#cardio-fields input[readonly] { background: #f5f8f1; }
 .calorie-preview { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 12px; padding: 9px 12px; border: 1px solid #e3eae0; border-radius: 8px; background: #f5f8f1; font-size: .875rem; }
 .calorie-preview > span { display: inline-flex; align-items: center; gap: 4px; color: var(--secondary); }
 .calorie-preview .tooltip { left: -90px; right: auto; }

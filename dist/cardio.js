@@ -45,6 +45,15 @@ const CARDIO_PROFILES = {
 };
 
 const KILOMETERS_PER_MILE = 1.609344;
+const runMetricLabels = { minutes: 'Duration', workload: 'Average speed', distance: 'Distance' };
+
+function calculateRunMetric(metric, { minutes, workload, distance }) {
+  let value;
+  if (metric === 'minutes') value = distance / workload * 60;
+  else if (metric === 'workload') value = distance / (minutes / 60);
+  else if (minutes > 0 && workload > 0) value = workload * (minutes / 60);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
 
 function cardioMet(exercise, workload, unit) {
   if (!Object.hasOwn(CARDIO_PROFILES, exercise)) return null;

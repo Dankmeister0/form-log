@@ -14,9 +14,11 @@ function isSyncableWorkout(entry) {
     return Array.isArray(entry.sets) && entry.sets.length > 0 &&
       entry.sets.every(set => Number.isFinite(set?.weight) && Number.isFinite(set?.reps));
   }
-  const { minutes, bodyWeight, workload, barHeld } = entry.cardio ?? {};
+  const { minutes, bodyWeight, workload, barHeld, distance, calculated } = entry.cardio ?? {};
   return Number.isFinite(minutes) && (bodyWeight == null || Number.isFinite(bodyWeight)) &&
     (workload == null || (profile.options ? typeof workload === 'string' && Object.hasOwn(profile.options, workload) : Number.isFinite(workload))) &&
+    (distance == null || (entry.exercise === 'running' && Number.isFinite(distance) && distance > 0)) &&
+    (calculated == null || (entry.exercise === 'running' && typeof calculated === 'string' && Object.hasOwn(runMetricLabels, calculated))) &&
     (barHeld == null || typeof barHeld === 'boolean');
 }
 
